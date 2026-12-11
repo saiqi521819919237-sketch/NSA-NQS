@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*$py.class
+
+.venv/
+.runtime/
+results_4x4/
+results_benchmarks/
+*.pt
+*.pth
+
+.pytest_cache/
+.mypy_cache/

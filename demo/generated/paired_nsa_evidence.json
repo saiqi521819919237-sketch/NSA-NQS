@@ -1,0 +1,118 @@
+{
+  "analysis_valid": true,
+  "checkpoint_identity": {
+    "checkpoint_filename": "checkpoint.pt",
+    "checkpoint_sha256": null,
+    "completed_steps": null,
+    "legacy_path_match_only": true,
+    "parameter_version": 1400,
+    "training_seed": 42,
+    "verified_by_sha256": false
+  },
+  "classification": "nsa_contribution_demonstrated",
+  "comparison": {
+    "consistent_seed_fraction": 1.0,
+    "covariance_robust_improvement_z_lower_bound": 3.2792570368438128,
+    "covariance_robust_standard_error_upper_bound": 0.010018471656420048,
+    "energy_ablated": -11.0845630375552,
+    "energy_delta_full_minus_ablated": -0.03285314367773573,
+    "energy_full": -11.117416181232935,
+    "evaluation_seed_count": 3,
+    "matched_evaluation_seed_degrees_of_freedom": 2,
+    "matched_evaluation_seed_standard_error": 0.008307109290539126,
+    "matched_evaluation_seed_t": 3.9548226138244997,
+    "minimum_retained_draws_per_chain": 512,
+    "negative_energy_seed_count": 3,
+    "per_seed": [
+      {
+        "ablated_energy": -11.08124547979969,
+        "ablated_physical_variance": 2.457886308543491,
+        "energy_delta_full_minus_ablated": -0.04854558521765284,
+        "full_energy": -11.129791065017343,
+        "full_physical_variance": 2.502733094993654,
+        "improvement_z": 3.9752309096708953,
+        "independent_mc_standard_error": 0.012212016438982629,
+        "seed": 101
+      },
+      {
+        "ablated_energy": -11.091032434342196,
+        "ablated_physical_variance": 2.5029760937266134,
+        "energy_delta_full_minus_ablated": -0.020280967641156167,
+        "full_energy": -11.111313401983352,
+        "full_physical_variance": 2.2974442581968124,
+        "improvement_z": 1.6462718606838318,
+        "independent_mc_standard_error": 0.012319330801616093,
+        "seed": 202
+      },
+      {
+        "ablated_energy": -11.08141119852371,
+        "ablated_physical_variance": 2.533381349968814,
+        "energy_delta_full_minus_ablated": -0.029732878174399957,
+        "full_energy": -11.11114407669811,
+        "full_physical_variance": 2.2081240127885375,
+        "improvement_z": 2.3957711102753407,
+        "independent_mc_standard_error": 0.012410567122575754,
+        "seed": 303
+      }
+    ],
+    "physical_variance_ablated": 2.4980515276401407,
+    "physical_variance_delta_full_minus_ablated": -0.1619200785338455,
+    "physical_variance_full": 2.336131449106295,
+    "physical_variance_relative_change": -0.06481855027498498,
+    "pooled_independent_mc_standard_error": 0.0070862924466185435,
+    "pooled_independent_mc_z": 4.636154085541965,
+    "sampling_efficiency": {
+      "ablated_energy_ess_per_second": 36.89445886713766,
+      "ablated_recovery_mode_counts": {
+        "single_temperature": 3
+      },
+      "full_energy_ess_per_second": 8.03899459322784,
+      "full_recovery_mode_counts": {
+        "parallel_tempering": 2,
+        "single_temperature": 1
+      },
+      "full_runtime_slowdown_factor": 4.589436954991617
+    },
+    "variance_point_estimate_nonregression": true
+  },
+  "formal_transition_policy_reasons": [],
+  "formal_transition_policy_verified": true,
+  "inference_scope": "frozen_checkpoint_residual_ablation_within_one_training_run",
+  "input_reports": {
+    "ablated_sha256": "b7ca56ea0470b946687236d502e94e46198a8c03dc9647e88a54396a3c3e9a32",
+    "full_sha256": "93f0c47862ffd706a06ef9cd569ca1d9a07d763d4b8008e71f178184461c7667"
+  },
+  "nsa_contribution_demonstrated": true,
+  "quality_reasons": [],
+  "sampler_quality_verified": true,
+  "schema_version": 1,
+  "source_identity": {
+    "checkpoint_source_sha256": "1e310135953e917159c8425c41845c2632d23d201e3292de4a9ef3f6bdf021af",
+    "comparison_source_sha256": "96fde99388b41b558fa89fd22e482b72179053f75b72e88485078036352f81a5",
+    "end_to_end_verified": false,
+    "evaluation_source_sha256": "1e310135953e917159c8425c41845c2632d23d201e3292de4a9ef3f6bdf021af",
+    "release_id": "NSA-NQS-SA-2026.07.22-stagewise-v7.3",
+    "report_pair_verified": true,
+    "verified": false
+  },
+  "stage2_transition_authorized": false,
+  "stage2_transition_blocking_reasons": [
+    "checkpoint_bytes_not_verified",
+    "end_to_end_source_identity_not_verified"
+  ],
+  "thresholds": {
+    "imaginary_energy_confidence_sigma": 3.0,
+    "max_abs_imaginary_energy": 0.0001,
+    "max_chain_acceptance": 0.95,
+    "max_imaginary_energy_standard_error": 0.005,
+    "max_split_rhat": 1.05,
+    "max_variance_increase": 0.0,
+    "min_chain_acceptance": 0.05,
+    "min_consistent_seed_fraction": 0.6666666666666666,
+    "min_ess_fraction": 0.3,
+    "min_retained_draws": 256,
+    "min_sigma": 3.0,
+    "require_exact_local_energy": true
+  },
+  "validation_reasons": []
+}

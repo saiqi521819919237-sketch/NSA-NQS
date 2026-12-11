@@ -1,0 +1,416 @@
+NSA-NQS 代码实现思路与运行指南
+================================
+
+一、项目目标
+------------
+
+本项目按照 PDF《NSA-NQS 项目完整实施手册》的思路实现：
+
+1. 用神经网络量子态（Neural Quantum States, NQS）表示 Hubbard 模型的多体波函数。
+2. 用变分蒙特卡洛（Variational Monte Carlo, VMC）估计能量并训练波函数。
+3. 将普通 Dense Self-Attention 与 NSA Sparse Attention 做对比，观察 NSA 是否能在保持精度的同时利用多尺度稀疏注意力。
+
+4x4 Hubbard, U/t=4, half-filling 的文献精确能量约为：
+
+    Exact E ~= -13.62185
+    Exact E/site ~= -0.85137
+
+当前代码主要目标不是直接一步达到精确值，而是建立一个稳定、可验证、可比较的 Dense vs NSA 实验框架。
+
+
+二、整理后的目录结构
+--------------------
+
+nsanqs/
+  config.py
+      配置层。定义 Config 和 NSAConfig，集中管理晶格大小、U/t、模型超参数、NSA 参数和训练参数。
+
+  hamiltonian.py
+      物理 / Operator 层。定义 HubbardHamiltonian，构建 2D 周期 Hubbard 格点、跃迁连接、 onsite U 项，
+      并提供小系统 exact diagonalization 与局域能量相关函数。
+
+  nqs_model.py
+      模型层 A。实现 DenseAttention、NSA 三分支注意力（SWA/CSA/HCA）、NQSNet、HubbardNQS、
+      以及当前 4x4 默认使用的 SlaterJastrowNQS。
+
+  model.py
+      模型层 B。实现 QiankunNet / DirectNet，以及用于 2x2 exact 训练的 learned sign 网络。
+
+  sampler.py
+      基础采样层。包含自回归采样、普通 Metropolis 采样和样本合法性检查。
+
+  vmc_train.py
+      VMC 采样与诊断层。包含 RobustMCMC、批量局域能量 compute_eloc、R_hat、ESS 等。
+      4x4 实验主要使用这里的 RobustMCMC。
+
+  train.py
+      训练层。包含小系统 exact 全空间训练、VMC loss、能量估计等函数。
+
+  verify.py
+      验证层。小系统中与 exact diagonalization 对比，检查模型能量是否合理。
+
+  experiments/
+      experiment_4x4.py
+          当前主实验入口：4x4 Hubbard Dense vs NSA。默认使用 SlaterJastrowNQS。
+
+      run_experiments.py
+          2x2 exact 对照实验入口，用于验证 Dense/NSA 是否能在小系统上接近精确值。
+
+      run_4x4.py
+          旧版 / legacy 4x4 DirectNet 实验入口，保留作对比和参考。
+
+  tools/
+      smoke_check.py
+          快速检查：确认模型 forward、compute_eloc、Dense/NSA 基本路径不报错。
+
+      diagnose_2x2.py
+          2x2 Hilbert sector 诊断工具。
+
+  docs/
+      IMPLEMENTATION_GUIDE_CN.txt
+          本文件。
+
+      CODE_WIKI.md
+          旧版代码说明文档，已归档到 docs。
+
+      QiankunNet 论文（请通过原始出版渠道获取）
+          QiankunNet 参考论文。
+
+  results_4x4/
+      4x4 实验输出目录。主要保存 4x4_comparison.json。
+
+  experiment_4x4.py / run_experiments.py / run_4x4.py / smoke_check.py / diagnose_2x2.py
+      根目录保留的兼容入口。它们只负责转发到 experiments/ 或 tools/ 中的真实脚本。
+
+
+三、核心实现思路
+----------------
+
+1. Hubbard 模型
+
+Hubbard Hamiltonian 可以理解为：
+
+    H = -t * hopping + U * doublon
+
+其中：
+
+    t：电子在相邻格点之间跳跃的强度。
+    U：同一格点上同时出现 up/down 两个电子时的排斥能。
+    doublon：双占据数量。
+
+代码中 4x4 half-filling 表示：
+
+    nx = 4, ny = 4
+    n_sites = 16
+    n_orbitals = 32
+    n_electrons = 16
+    n_up = 8, n_down = 8
+
+
+2. 神经网络量子态 NQS
+
+模型表示波函数：
+
+    psi(x) = sign(x) * exp(log_amp(x))
+
+其中 x 是一个电子占据构型，例如 32 个 spin-orbital 中哪些位置为 1。
+
+对于 2x2 exact 训练，DirectNet 可以学习 sign，从而在小 Hilbert 空间中接近精确解。
+
+对于 4x4 VMC，当前默认使用 SlaterJastrowNQS：
+
+    psi(x) = Slater_mean_field(x) * exp(neural_correction(x) + Jastrow_terms)
+
+这样做的原因是：
+
+    - 4x4 U=0 的自由费米海本身就是很好的物理起点。
+    - 直接从随机 Transformer 波函数开始，MCMC 很容易采样冻结或能量很差。
+    - U=4 半填充 Hubbard 有强反铁磁关联，因此代码会扫描反铁磁 mean-field 强度 af。
+    - af 在训练中随 U 渐进：U=0 时 af=0，U=4 时使用扫描得到的完整 af。
+    - Slater-Jastrow-AF 初态能让 Dense 和 NSA 都在稳定 baseline 上公平比较。
+
+
+3. NSA Sparse Attention
+
+NSA 分三路：
+
+    SWA：Sliding Window Attention，负责局域关联。
+    CSA：Compressed Sparse Attention，负责中程压缩关联。
+    HCA：Highly Compressed / Selected Attention，负责长程粗粒化关联。
+
+代码中的 NSparseAttention 用可学习 gate 融合三路输出：
+
+    output = softmax(gate)[0] * SWA
+           + softmax(gate)[1] * CSA
+           + softmax(gate)[2] * HCA
+
+Dense baseline 则使用标准 full attention。
+
+
+4. VMC 训练循环
+
+4x4 不能枚举全 Hilbert space，只能采样估计能量。训练流程：
+
+    初始化模型
+    按 U schedule 从 U=0 逐步升到 U=4
+    对每个 phase：
+        MCMC thermalize
+        从 |psi|^2 采样构型
+        计算局域能量 E_loc(x)
+        用 VMC loss 更新模型
+        输出 E、accept rate、std、R_hat、ESS、doublon 等诊断指标
+    最后用独立采样做 Final eval
+
+注意：
+
+    train_best 是训练过程中见过的最好 batch，可能偏乐观。
+    eval E 是最终独立采样评估，更可信，应该优先看 eval E。
+
+
+四、如何运行
+------------
+
+建议在 PowerShell 中进入项目目录：
+
+    cd D:\quantum\nsanqs
+
+如果使用项目虚拟环境：
+
+    .\.venv\Scripts\python.exe -X utf8 smoke_check.py
+
+1. 快速检查
+
+    .\.venv\Scripts\python.exe -X utf8 smoke_check.py
+
+预期看到：
+
+    Dense smoke energy: ...
+    NSA smoke energy: ...
+    Smoke check passed.
+
+
+2. 运行 2x2 exact 对照
+
+    .\.venv\Scripts\python.exe -X utf8 run_experiments.py
+
+作用：
+
+    - 枚举 2x2 的全部合法构型。
+    - 比较 Dense 和 NSA 是否能接近 exact diagonalization。
+    - 这是代码正确性的基础验证。
+
+
+3. 运行 4x4 Dense vs NSA 主实验
+
+    .\.venv\Scripts\python.exe -X utf8 experiment_4x4.py
+
+这会同时跑：
+
+    Dense Attention baseline
+    NSA Sparse Attention
+
+默认 U schedule：
+
+    0, 0.5, 1, 1.5, 2, 3, 4
+
+
+4. 只跑 Dense
+
+    .\.venv\Scripts\python.exe -X utf8 experiment_4x4.py --dense-only
+
+
+5. 只跑 NSA
+
+    .\.venv\Scripts\python.exe -X utf8 experiment_4x4.py --nsa-only
+
+
+6. 快速 4x4 测试
+
+    .\.venv\Scripts\python.exe -X utf8 experiment_4x4.py --quick --dense-only --eval-samples 256
+
+这个命令用于确认流程，不用于正式结论。
+
+
+7. 推荐的较正式运行
+
+CPU 上会比较慢，可以先用：
+
+    .\.venv\Scripts\python.exe -X utf8 experiment_4x4.py --steps 1200 --max-samples 512 --eval-samples 1024
+
+如果时间允许，更正式：
+
+    .\.venv\Scripts\python.exe -X utf8 experiment_4x4.py --steps 3000 --max-samples 1024 --eval-samples 4096
+
+
+8. 新增的 4x4 改进参数
+
+默认 4x4 Slater ansatz 会先做一个轻量 scalar-prior scan：
+
+    - 扫描反铁磁 mean-field 强度 af
+    - 扫描 Gutzwiller 双占据惩罚 g
+    - 默认不启用 spin Jastrow，即 j=0
+    - 用 score = E + stderr + 0.10*af + 0.05*g + 0.05*j + low_acc_penalty 选择更稳健的候选
+    - 如果候选能量明显低于 4x4 U=4 精确参考值，会标记为 ! 并不参与选择
+
+相关参数：
+
+    --no-prior-scan
+        关闭先验扫描，直接使用模型默认的 g/j 初值。
+
+    --prior-scan-penalties 0.45,0.6,0.65,0.8,0.95
+        自定义扫描的 Gutzwiller 惩罚候选。
+
+    --prior-scan-af-orders 0.0,0.2,0.4,0.6
+        自定义扫描的反铁磁 mean-field 强度候选。
+
+    --prior-scan-samples 256
+        每个候选用于扫描的样本数。
+
+    --prior-scan-thermalize 200
+        每个候选扫描前的热化步数。
+
+    --prior-lr 5e-4
+        Gutzwiller/Jastrow 这两个物理标量参数的学习率。
+        普通神经网络参数仍使用 --lr，默认 2e-5。
+
+日志中新增：
+
+    g=...
+        当前 phase 下实际生效的双占据惩罚。
+
+    j=...
+        当前 phase 下实际生效的 spin Jastrow 权重。
+
+    af=...
+        当前 phase 下实际生效的反铁磁 Slater 强度。
+
+例如 U=4 阶段看到 g=0.40, af=0.60，表示模型正在使用约 0.40 的双占据惩罚和 0.60 的反铁磁 Slater 强度。
+
+
+9. 也可以直接运行子目录真实入口
+
+    .\.venv\Scripts\python.exe -X utf8 experiments\experiment_4x4.py
+    .\.venv\Scripts\python.exe -X utf8 experiments\run_experiments.py
+    .\.venv\Scripts\python.exe -X utf8 tools\smoke_check.py
+
+根目录入口只是为了兼容旧命令。
+
+
+10. Attention 效率 benchmark
+
+4x4 Hubbard 训练总时间不能直接证明 NSA 更快，因为总时间包含：
+
+    - MCMC 采样
+    - 局域能量 Eloc 计算
+    - 热化
+    - final eval
+    - model forward/backward
+
+因此项目新增了独立 attention benchmark：
+
+    .\.venv\Scripts\python.exe -X utf8 benchmark_attention.py
+
+默认测试：
+
+    N = 32, 64, 128, 256, 512
+    DenseAttention vs NSparseAttention
+    forward + backward 时间
+
+只测 forward：
+
+    .\.venv\Scripts\python.exe -X utf8 benchmark_attention.py --forward-only
+
+自定义长度：
+
+    .\.venv\Scripts\python.exe -X utf8 benchmark_attention.py --lengths 32,64,128,256,512,1024
+
+输出文件：
+
+    results_benchmarks/attention_scaling.json
+
+如何解读：
+
+    Dense/NSA > 1
+        NSA 更快。
+
+    Dense/NSA < 1
+        Dense 更快。
+
+在 CPU 和 4x4 的 N=32 小序列上，Dense 更快是正常的，因为 NSA 三分支有额外 overhead。
+NSA 的理论效率优势需要在更长序列、更大系统、GPU 或优化 kernel 上观察 scaling。
+
+
+11. 4x4 训练时间拆分 profile
+
+如果想知道 4x4 总时间慢在哪里：
+
+    .\.venv\Scripts\python.exe -X utf8 experiment_4x4.py --dense-only --profile
+
+输出类似：
+
+    Profile:
+      phase_thermalize
+      sample
+      eloc
+      loss
+      backward
+      optimizer
+      final_eval
+
+通常 4x4 里 Eloc 和 MCMC sample 会占很大比例，所以即使 attention 理论更省，训练总时间也未必马上更短。
+论文或报告里应该把“能量有效性”和“attention scaling 效率”分开证明。
+
+
+五、结果怎么看
+--------------
+
+4x4 输出中最重要的是：
+
+    Final eval: E=...
+    COMPARISON SUMMARY: eval E=...
+
+判断标准：
+
+    eval E 越低越好，但不能低于精确值太多，否则可疑。
+    4x4 U/t=4 的 exact E 约为 -13.62185。
+
+粗略分档：
+
+    eval E > -9          不太好
+    -9 到 -10.5         稳定 baseline
+    -10.5 到 -11.5      有改进
+    -11.5 到 -12.5      比较不错
+    -12.5 到 -13.0      好
+    -13.0 到 -13.5      很好
+    接近 -13.62         接近精确基态
+
+除了能量，还要看：
+
+    NaN=0：没有数值爆炸。
+    Skip=0 或很少：训练没有频繁跳过坏 batch。
+    acc 不要太低：MCMC 接受率不能长期接近 0。
+    R_hat 接近 1：采样链混合较好。
+    ESS 越高越好：有效样本数较多。
+    std 不要过大：局域能量方差不能太离谱。
+
+
+六、当前代码状态
+----------------
+
+目前代码已经完成：
+
+    - 2x2 exact 验证路径。
+    - 4x4 Dense vs NSA 主实验路径。
+    - NSA 本地实现，不依赖 native_sparse_attention_pytorch。
+    - Slater-Jastrow 物理初态，避免 4x4 从随机波函数开始。
+    - RobustMCMC，包括邻近 hopping、spin exchange、global same-spin exchange。
+    - Final eval 独立评估，避免只相信训练过程中的偶然低能量 batch。
+    - R_hat / ESS / accept rate / doublon 等诊断输出。
+
+下一步若继续提高精度，主要方向是：
+
+    - 更长训练和更大 eval_samples。
+    - 优化 Slater-Jastrow 参数或做预训练。
+    - 加入 SR / natural gradient。
+    - 做 NSA 参数扫描与消融实验：去掉 SWA/CSA/HCA 分支分别测试。
+    - 对 U/t=8 再跑一组，观察 NSA 是否在强关联区域更有优势。

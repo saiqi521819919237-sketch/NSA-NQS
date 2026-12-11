@@ -1,0 +1,25 @@
+NSA-NQS-SA-2026.07.29-stagewise-v7.3.1-multigpu-dev5
+
+This is the fifth isolated experimental development build based on v7.3.1.
+It integrates sampler-parallel VMC into the formal stagewise trainer:
+rank-ordered global sample evidence, globally centered gradients, global
+ESS/R-hat and recovery decisions, exact model-state synchronization, and
+rank-complete checkpoint/resume with mandatory SHA-256 binding.
+
+Relative to dev3, this build makes the single-process CUDA aliases `cuda`
+and `cuda:0` compare as the same selected runtime device.  Explicitly
+different indexed devices still fail closed.  This is required so the
+ordinary one-GPU training CLI smoke inside production preflight can run.
+
+Relative to dev4, preflight validation treats CUDA ordinals as rank-local
+identifiers.  A report from `cuda` may authorize `cuda:N` only when the
+Python/platform/PyTorch/NumPy/CUDA/cuDNN and GPU model fingerprints still
+match exactly.  CPU versus CUDA and different GPU models remain rejected.
+
+The one-process path is required to remain bitwise identical to the frozen
+dev2 baseline.  This build is still an experimental validation candidate:
+optimization_qualified and production_qualified are not claimed until the
+dedicated CUDA acceptance sequence passes.  The authority v7.3.1 release and
+all previous checkpoints/results remain unchanged.
+
+Do not submit an archive that lacks this exact file and release identifier.

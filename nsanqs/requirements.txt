@@ -1,0 +1,5 @@
+# Python 3.10 or 3.11 is recommended.
+# PyTorch 2.1/2.2 wheels were built against the NumPy 1.x ABI.
+numpy>=1.24,<2.0
+scipy>=1.10
+torch>=2.1
